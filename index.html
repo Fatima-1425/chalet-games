@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تحدي الألغاز</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+</head>
+<body>
+
+    <div class="container">
+        
+        <div id="welcomeScreen" class="view active">
+            <h1>أهلاً بكِ في التحدي</h1>
+            <p>سجلي اسمكِ الآن لتجهيز الواجهة والدخول المباشر للمنافسة:</p>
+            <input type="text" id="playerName" placeholder="اكتبي اسمكِ الكريم...">
+            <button class="btn-block" onclick="joinGame()">دخول اللعبة 🚪</button>
+        </div>
+
+        <div id="gameScreen" class="view">
+            <h2 id="userGreeting" style="color: #475569; font-size: 18px; margin-bottom: 10px;">-</h2>
+            
+            <div class="riddle-card" id="displayRiddle">⏳ بانتظار إطلاق اللغز من الأدمن...</div>
+            
+            <div class="answer-card" id="displayAnswer" style="display: none;"></div>
+
+            <div class="buzzer-wrapper">
+                <button id="buzzerButton" class="buzzer-main-btn" onclick="triggerBuzzer(event)" disabled>اضغطي! 🔊</button>
+            </div>
+            
+            <div id="liveStatus" style="font-weight: 600; color: #64748b;">انتظري السؤال...</div>
+        </div>
+
+    </div>
+
+    <audio id="audioBuzzer" src="data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YTVvT18AZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAAAAAD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/APa0Ff8=" preload="auto"></audio>
+    <audio id="audioClap" src="https://assets.mixkit.co/active_storage/sfx/2018/2018-84.wav" preload="auto"></audio>
+    <audio id="audioOops" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-84.wav" preload="auto"></audio>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyAOC0Dw5zYR6xpX2xngV1MRfpZO3WFSuag",
+            authDomain: "chaletbuzzer.firebaseapp.com",
+            databaseURL: "https://chaletbuzzer-default-rtdb.firebaseio.com/",
+            projectId: "chaletbuzzer",
+            storageBucket: "chaletbuzzer.firebasestorage.app",
+            messagingSenderId: "132496589332",
+            appId: "1:132496589332:web:171dfab876f6b9edcf1d01"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const gameRef = db.ref('gameStatus');
+        let localAudioUnlocked = false;
+        let lastAudioTrigger = ""; // لمنع تكرار الصوت لنفس الحالة
+
+        function joinGame() {
+            const name = document.getElementById('playerName').value.trim();
+            if(!name) return alert("الرجاء كتابة اسمكِ أولاً!");
+            
+            // إلغاء حظر المتصفح لجميع الأصوات فور كبس زر الدخول التفاعلي
+            ['audioBuzzer', 'audioClap', 'audioOops'].forEach(id => {
+                const a = document.getElementById(id);
+                a.play().then(() => { a.pause(); a.currentTime = 0; }).catch(() => {});
+            });
+            localAudioUnlocked = true;
+
+            document.getElementById('userGreeting').innerText = `✨ ركزي يا ${name} ✨`;
+            document.getElementById('welcomeScreen').classList.remove('active');
+            document.getElementById('gameScreen').classList.add('active');
+        }
+
+        gameRef.on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                document.getElementById('displayRiddle').innerText = data.currentQuestion || "⏳ بانتظار اللغز القادم...";
+                
+                // الإجابة تظهر فقط عند التقييم بـ "صح"
+                if (data.showAnswer && data.correctAnswerText) {
+                    document.getElementById('displayAnswer').style.display = "block";
+                    document.getElementById('displayAnswer').innerText = `💡 الإجابة الصحيحة: ${data.correctAnswerText}`;
+                } else {
+                    document.getElementById('displayAnswer').style.display = "none";
+                }
+
+                // الاستماع لأصوات التحكيم القادمة من فاطمة (تشتغل تلقائياً عند البنات)
+                if (localAudioUnlocked && data.audioTrigger && data.audioTrigger !== lastAudioTrigger) {
+                    lastAudioTrigger = data.audioTrigger;
+                    if (data.audioTrigger.startsWith("clap")) {
+                        const clap = document.getElementById('audioClap');
+                        clap.currentTime = 0; clap.play().catch(e => {});
+                    } else if (data.audioTrigger.startsWith("oops")) {
+                        const oops = document.getElementById('audioOops');
+                        oops.currentTime = 0; oops.play().catch(e => {});
+                    }
+                }
+
+                if (data.isLocked) {
+                    document.getElementById('buzzerButton').disabled = true;
+                    if (data.winner === document.getElementById('playerName').value.trim()) {
+                        document.getElementById('liveStatus').innerText = "🏆 دوركِ في الإجابة الآن!";
+                        document.getElementById('liveStatus').style.color = "#10b981";
+                    } else {
+                        document.getElementById('liveStatus').innerText = `🔒 سبقتكِ ${data.winner}!`;
+                        document.getElementById('liveStatus').style.color = "#ef4444";
+                    }
+                } else {
+                    if(data.currentQuestion && !data.currentQuestion.includes("بانتظار")) {
+                        document.getElementById('buzzerButton').disabled = false;
+                        document.getElementById('liveStatus').innerText = "⚡ الزر متاح.. اضغطي بسرعة!";
+                        document.getElementById('liveStatus').style.color = "#4f46e5";
+                    } else {
+                        document.getElementById('buzzerButton').disabled = true;
+                        document.getElementById('liveStatus').innerText = "انتظري اللغز الجديد...";
+                        document.getElementById('liveStatus').style.color = "#64748b";
+                    }
+                }
+            }
+        });
+
+        function triggerBuzzer(event) {
+            event.preventDefault();
+            const name = document.getElementById('playerName').value.trim();
+            
+            const audio = document.getElementById('audioBuzzer');
+            audio.currentTime = 0; audio.play().catch(e => {});
+
+            gameRef.transaction((currentData) => {
+                if (currentData === null || currentData.isLocked === false) {
+                    currentData = currentData || {};
+                    currentData.isLocked = true;
+                    currentData.winner = name;
+                    currentData.showAnswer = false; 
+                    return currentData;
+                }
+                return;
+            });
+        }
+    </script>
+</body>
+</html>

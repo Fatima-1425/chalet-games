@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لوحة التحكم - فاطمة</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+</head>
+<body>
+
+    <div class="container">
+        <div id="adminWelcome" class="view active">
+            <h1>لوحة الإشراف والتحكم</h1>
+            <p>أهلاً فاطمة، من هنا يمكنكِ إدارة اللعبة وبث الألغاز والأصوات للبنات:</p>
+            <button class="btn-block" onclick="openPanel()">تشغيل لوحة الإدارة 🚀</button>
+        </div>
+
+        <div id="adminPanel" class="view">
+            <h1>إدارة الألغاز والنتائج</h1>
+            
+            <button class="btn-block" style="background: #10b981; margin-bottom: 15px;" onclick="nextRiddle()">🎯 إطلاق اللغز التالي</button>
+            
+            <div class="riddle-card" id="adminRiddleView">اضغطي على الزر لإرسال أول لغز...</div>
+
+            <div id="controlBox" style="display: none; background: #ffffff; border: 1px solid #e2e8f0; padding: 20px; border-radius: 20px; margin: 15px 0; box-shadow: 0 4px 12px rgba(0,0,0,0.02);">
+                <h3 style="color: #eab308; font-size: 16px;">🚨 ضغطت الزر أولاً:</h3>
+                <h2 id="fastestPlayer" style="margin: 8px 0; color: #1e293b;">-</h2>
+                <p style="margin-bottom: 15px;">قيمي الإجابة لبث الصوت وظهور الحل الصحيح:</p>
+                <div class="judge-container">
+                    <button class="btn-judge btn-j-success" onclick="verifyAnswer(true)">صح (+10) 👏</button>
+                    <button class="btn-judge btn-j-fail" onclick="verifyAnswer(false)">خطأ (أوبس) ❌</button>
+                </div>
+            </div>
+
+            <button class="btn-block" style="background: #94a3b8; font-size: 14px; padding: 12px;" onclick="resetSystem()">تحديث الجولة 🔄</button>
+
+            <div class="score-board">
+                <h3>🏆 جدول صدارة النقاط</h3>
+                <div id="adminScores"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyAOC0Dw5zYR6xpX2xngV1MRfpZO3WFSuag",
+            authDomain: "chaletbuzzer.firebaseapp.com",
+            databaseURL: "https://chaletbuzzer-default-rtdb.firebaseio.com/",
+            projectId: "chaletbuzzer",
+            storageBucket: "chaletbuzzer.firebasestorage.app",
+            messagingSenderId: "132496589332",
+            appId: "1:132496589332:web:171dfab876f6b9edcf1d01"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const gameRef = db.ref('gameStatus');
+        let index = 0;
+        let activeWinner = "";
+
+        const riddlesList = [
+            { q: "شيء يملك أسنان كثيرة ولكنه مستحيل يعض؟", a: "المشط 🪮" },
+            { q: "أخت خالك وليست خالتك.. من تكون؟", a: "أمي الغالية ❤️" },
+            { q: "شيء كلما أخذت منه كَبُر وزاد.. ما هو؟", a: "الحفرة 🕳️" },
+            { q: "يمشي ويقف ويسافر طول حياته وليس له أرجل؟", a: "الساعة ⏰" },
+            { q: "شيء إذا نطقنا باسمه كُسر فوراً Parr؟", a: "الصمت 🤫" },
+            { q: "ما هو الشيء الذي تملكه أنتِ ولكن صديقاتكِ يستخدمونه أكثر منكِ؟", a: "اسمكِ 🏷️" }
+        ];
+
+        function openPanel() {
+            document.getElementById('adminWelcome').classList.remove('active');
+            document.getElementById('adminPanel').classList.add('active');
+        }
+
+        function nextRiddle() {
+            if(index >= riddlesList.length) index = 0;
+            const current = riddlesList[index];
+            
+            gameRef.update({
+                currentQuestion: `🧩 اللغز: ${current.q}`,
+                currentAnswer: current.a,
+                isLocked: false,
+                winner: "",
+                showAnswer: false,
+                audioTrigger: "none"
+            });
+            
+            document.getElementById('adminRiddleView').innerText = `🧩 اللغز: ${current.q} \n (الحل المخفي: ${current.a})`;
+            index++;
+        }
+
+        gameRef.on('value', (snapshot) => {
+            const data = snapshot.val();
+            if(data && data.isLocked && data.winner) {
+                activeWinner = data.winner;
+                document.getElementById('fastestPlayer').innerText = activeWinner;
+                document.getElementById('controlBox').style.display = "block";
+            } else {
+                document.getElementById('controlBox').style.display = "none";
+            }
+        });
+
+        db.ref('scores').on('value', (snapshot) => {
+            const scores = snapshot.val() || {};
+            const container = document.getElementById('adminScores');
+            container.innerHTML = "";
+            Object.entries(scores).sort((a,b)=>b[1]-a[1]).forEach(([name, val]) => {
+                container.innerHTML += `<div class="score-item"><span>⭐ ${name}</span><span>${val} نقطة</span></div>`;
+            });
+        });
+
+        function verifyAnswer(isCorrect) {
+            if(!activeWinner) return;
+            
+            gameRef.once('value').then((snapshot) => {
+                const data = snapshot.val();
+                const timestamp = Date.now(); // طابع زمني لضمان تميز إشارة بث الصوت
+                
+                if(isCorrect) {
+                    db.ref('scores/' + activeWinner).transaction((s) => (s || 0) + 10);
+                    // تفعيل تصفيق وظهور الإجابة
+                    gameRef.update({ 
+                        isLocked: true, 
+                        showAnswer: true, 
+                        correctAnswerText: data.currentAnswer,
+                        audioTrigger: "clap_" + timestamp 
+                    });
+                } else {
+                    // تفعيل صوت أوبس، وفتح الزر للبقية مع بقاء الإجابة مخفية
+                    gameRef.update({ 
+                        isLocked: false, 
+                        winner: "", 
+                        showAnswer: false,
+                        audioTrigger: "oops_" + timestamp 
+                    });
+                }
+            });
+        }
+
+        function resetSystem() {
+            gameRef.update({ currentQuestion: "⏳ بانتظار إطلاق اللغز من الأدمن...", isLocked: false, winner: "", showAnswer: false, audioTrigger: "none" });
+            document.getElementById('adminRiddleView').innerText = "اضغطي على الزر لإرسال أول لغز...";
+        }
+    </script>
+</body>
+</html>
